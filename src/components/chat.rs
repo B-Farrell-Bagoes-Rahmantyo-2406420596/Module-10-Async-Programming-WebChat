@@ -3,6 +3,7 @@ use web_sys::HtmlInputElement;
 use yew::prelude::*;
 use yew_agent::{Bridge, Bridged};
 use crate::services::event_bus::EventBus;
+use chrono::Local;
 
 use crate::{User, services::websocket::WebsocketService};
 
@@ -11,10 +12,12 @@ pub enum Msg {
     SubmitMessage,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct MessageData {
     from: String,
     message: String,
+    #[serde(default)]
+    timestamp: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -44,6 +47,7 @@ pub struct Chat {
     chat_input: NodeRef,
     wss: WebsocketService,
     messages: Vec<MessageData>,
+    current_user: String,
     _producer: Box<dyn Bridge<EventBus>>,
 }
 
@@ -78,6 +82,7 @@ impl Component for Chat {
             messages: vec![],
             chat_input: NodeRef::default(),
             wss,
+            current_user: username.clone(),
             _producer: EventBus::bridge(ctx.link().callback(Msg::HandleMsg)),
         }
     }
@@ -103,8 +108,11 @@ impl Component for Chat {
                         return true;
                     }
                     MsgTypes::Message => {
-                        let message_data: MessageData =
+                        let mut message_data: MessageData =
                             serde_json::from_str(&msg.data.unwrap()).unwrap();
+                        if message_data.timestamp.is_empty() {
+                            message_data.timestamp = Local::now().format("%H:%M").to_string();
+                        }
                         self.messages.push(message_data);
                         return true;
                     }
@@ -165,26 +173,63 @@ impl Component for Chat {
                 </div>
                 <div class="grow h-screen flex flex-col">
                     <div class="w-full h-14 border-b-2 border-gray-300"><div class="text-xl p-3">{"💬 Chat!"}</div></div>
-                    <div class="w-full grow overflow-auto border-b-2 border-gray-300">
+                    <div class="w-full grow overflow-auto border-b-2 border-gray-300 p-4">
                         {
                             self.messages.iter().map(|m| {
-                                let user = self.users.iter().find(|u| u.name == m.from).unwrap();
-                                html!{
-                                    <div class="flex items-end w-3/6 bg-gray-100 m-8 rounded-tl-lg rounded-tr-lg rounded-br-lg ">
-                                        <img class="w-8 h-8 rounded-full m-3" src={user.avatar.clone()} alt="avatar"/>
-                                        <div class="p-3">
-                                            <div class="text-sm">
-                                                {m.from.clone()}
-                                            </div>
-                                            <div class="text-xs text-gray-500">
-                                                if m.message.ends_with(".gif") {
-                                                    <img class="mt-3" src={m.message.clone()}/>
-                                                } else {
-                                                    {m.message.clone()}
-                                                }
+                                let is_current_user = m.from == self.current_user;
+                                
+                                if is_current_user {
+                                    html!{
+                                        <div class="flex justify-end mb-4">
+                                            <div class="flex flex-col items-end">
+                                                <div class="bg-blue-500 text-white rounded-tl-lg rounded-tr-lg rounded-bl-lg p-3 max-w-xs">
+                                                    <div class="text-sm break-words">
+                                                        if m.message.ends_with(".gif") {
+                                                            <img class="mt-2 max-w-xs rounded" src={m.message.clone()}/>
+                                                        } else {
+                                                            {m.message.clone()}
+                                                        }
+                                                    </div>
+                                                    <div class="text-xs text-blue-100 mt-2 text-right">
+                                                        {m.timestamp.clone()}
+                                                    </div>
+                                                </div>
                                             </div>
                                         </div>
-                                    </div>
+                                    }
+                                } else {
+                                    let avatar = self.users.iter()
+                                        .find(|u| u.name == m.from)
+                                        .map(|u| u.avatar.clone())
+                                        .unwrap_or_else(|| {
+                                            format!(
+                                                "https://avatars.dicebear.com/api/adventurer-neutral/{}.svg",
+                                                m.from
+                                            )
+                                        });
+                                    
+                                    html!{
+                                        <div class="flex mb-4">
+                                            <img class="w-8 h-8 rounded-full mr-3" src={avatar}/>
+                                            <div class="flex flex-col">
+                                                <div class="bg-gray-100 rounded-tl-lg rounded-tr-lg rounded-br-lg p-3 max-w-xs">
+                                                    <div class="text-sm font-semibold mb-1">
+                                                        {m.from.clone()}
+                                                    </div>
+                                                    <div class="text-sm break-words">
+                                                        if m.message.ends_with(".gif") {
+                                                            <img class="mt-2 max-w-xs rounded" src={m.message.clone()}/>
+                                                        } else {
+                                                            {m.message.clone()}
+                                                        }
+                                                    </div>
+                                                    <div class="text-xs text-gray-500 mt-2">
+                                                        {m.timestamp.clone()}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    }
                                 }
                             }).collect::<Html>()
                         }
